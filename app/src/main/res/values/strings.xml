@@ -1,0 +1,90 @@
+<resources>
+    <string name="app_name">QuantumFind</string>
+    <string name="brand_wordmark">QUANTUMFIND</string>
+    <string name="brand_campus_subtitle">SWVSM Campus</string>
+    <string name="verified_member_badge">Atharv • SWVSM Verified</string>
+
+    <string name="nav_feed">Feed</string>
+    <string name="nav_report">Report Lost</string>
+    <string name="nav_alerts">Alerts</string>
+
+    <string name="search_placeholder">Search item, color, trait, zone…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_high_priority">High Priority</string>
+    <string name="filter_campus_wide">Campus-Wide</string>
+    <string name="filter_electronics">Electronics</string>
+    <string name="filter_wallets_ids">Wallets &amp; IDs</string>
+    <string name="filter_other">Other</string>
+
+    <string name="badge_high_priority">HIGH PRIORITY</string>
+    <string name="badge_standard">STANDARD</string>
+    <string name="badge_pending_review">PENDING OWNER REVIEW</string>
+    <string name="badge_campus_wide">Campus-Wide Alert (SWVSM)</string>
+    <string name="button_found_this">I Found This</string>
+    <string name="button_view_claim">View Claim Status</string>
+
+    <string name="report_title">Report a Lost Item</string>
+    <string name="report_subtitle">Dispatch a verified alert across SWVSM zones</string>
+    <string name="label_item_name">Item Name</string>
+    <string name="hint_item_name">e.g., Black Moto Phone</string>
+    <string name="label_category">Category</string>
+    <string name="label_primary_color">Primary Color</string>
+    <string name="hint_primary_color">Search color or type custom…</string>
+    <string name="label_shape_size">Shape / Size</string>
+    <string name="hint_shape_size">e.g., Slim rectangle, 6.5 in</string>
+    <string name="label_identifiable_trait">Identifiable Character / Specific Trait</string>
+    <string name="hint_identifiable_trait">e.g., Small scratch on bottom left corner</string>
+    <string name="label_hidden_detail">Hidden Verification Detail</string>
+    <string name="helper_hidden_detail">Kept private — used to verify the real finder/owner</string>
+    <string name="hint_hidden_detail">e.g., Wallpaper photo, sticker inside flap, serial last 4</string>
+    <string name="label_location_scope">Last Known Location</string>
+    <string name="option_known_area">I know the approximate area</string>
+    <string name="option_unknown_area">I don\'t know where I lost it</string>
+    <string name="label_campus_zone">Campus Zone</string>
+    <string name="label_alert_radius">Estimated Alert Radius</string>
+    <string name="button_dispatch_alert">Dispatch Alert</string>
+    <string name="toast_alert_dispatched">Alert dispatched to verified users in range.</string>
+
+    <string name="modal_claim_title">Blind Claim Verification</string>
+    <string name="modal_claim_subtitle">The owner set a private verification detail that stays hidden until reviewed.</string>
+    <string name="modal_claim_input_label">Describe what you noticed on the item</string>
+    <string name="modal_claim_input_hint">Mention a sticker, mark, contents, lockscreen, or serial note that only the real finder would know…</string>
+    <string name="modal_claim_handoff_label">Suggested Handoff Point</string>
+    <string name="modal_claim_submit">Submit Match for Verification</string>
+    <string name="modal_claim_success_title">Pending Owner Review</string>
+    <string name="modal_claim_success_body">Your blind verification note was securely attached to this report. The owner will confirm and coordinate handoff once matched.</string>
+    <string name="modal_claim_done">Back to Feed</string>
+    <string name="modal_cancel">Cancel</string>
+
+    <string name="alerts_title">Campus Alerts</string>
+    <string name="alerts_mark_all_read">Mark all read</string>
+    <string name="alerts_tab_all">All</string>
+    <string name="alerts_tab_claims">My Claims</string>
+    <string name="alerts_tab_dispatched">Dispatched</string>
+
+    <string name="empty_feed_title">No active lost reports on campus right now</string>
+    <string name="empty_feed_body">Everything looks calm. If you misplaced an item on campus, file a report to alert verified members nearby.</string>
+    <string name="empty_feed_action_report">File a Lost Report</string>
+    <string name="empty_feed_filtered_title">No matching reports</string>
+    <string name="empty_feed_filtered_body">Try clearing your search or switching category filters.</string>
+    <string name="empty_feed_action_reset">Reset Filters</string>
+
+    <string name="empty_alerts_title">You\'re all caught up</string>
+    <string name="empty_alerts_body">No active campus alerts right now. Zone broadcasts and blind claim updates will appear here.</string>
+    <string name="empty_alerts_claims_title">No claim updates yet</string>
+    <string name="empty_alerts_claims_body">Updates from your blind match submissions will appear here.</string>
+    <string name="empty_alerts_dispatched_title">No dispatched alerts yet</string>
+    <string name="empty_alerts_dispatched_body">Zone broadcasts and campus-wide alerts will appear here.</string>
+
+    <string name="banner_campus_radar_desc">SWVSM Campus live radar grid</string>
+
+    <string name="ai_intake_badge">AI GUIDED INTAKE</string>
+    <string name="ai_intake_title">Describe what you lost — AI will fill the form for you.</string>
+    <string name="ai_intake_subtitle">Type quickly in your own words. Take a breath — we\'ll sort out the details.</string>
+    <string name="ai_intake_placeholder">e.g., Lost my black wallet near the canteen with a torn corner…</string>
+    <string name="ai_intake_button">Auto-Fill Form</string>
+    <string name="ai_intake_loading">Analyzing your report…</string>
+    <string name="ai_source_gemini">GEMINI AI</string>
+    <string name="ai_source_local">SMART PARSER</string>
+    <string name="ai_filled_badge">AUTO-FILLED</string>
+</resources>
