@@ -5,8 +5,10 @@
 ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Language](https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
-![Stage](https://img.shields.io/badge/Release-v2.0%20%2F%20OB%202.0-0F766E?style=flat-square)
+![Stage](https://img.shields.io/badge/Release-v2.0--beta%20%2F%20OB--2.0-0F766E?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+
+> **Latest Pre-Release APK:** [Download QuantumFind v2.0 Beta (OB-2.0)](https://github.com/atharvmali2k8/QuantumFind/releases/tag/v2.0-beta) (Android 7.0+ / API 24–37)
 
 Losing a phone, wallet, ID card, or notebook is stressful, and traditional noticeboards or noisy group chats rarely get items back quickly. **QuantumFind** replaces scattered lost-and-found messages with voice- and AI-guided intake, smart alert scoping, live satellite/street campus mapping, cloud sync, and blind ownership verification so people can recover their belongings faster with less anxiety and fewer false claims.
 
@@ -40,12 +42,12 @@ Built as a solo first-year B.Tech CSE project at **TKIET Warananagar**, the deve
     * *Known Area:* Select a campus zone, exact spot, and search radius to target nearby alerts.
     * *Unknown Location:* Escalates to a **Campus-Wide Alert (SWVSM)**.
     * Automatic **High Priority** vs. **Standard** urgency classification to reduce notification fatigue.
-* **Blind Claim-Verification (`BlindClaimModal.kt`):** Reporters save a private **Hidden Verification Detail** that is never displayed on the public feed. Finders submit identifying answers through a verification modal for owner review.
+* **Blind Claim-Verification (`BlindClaimModal.kt`):** Reporters save a private **Hidden Verification Detail** in the owner-only Supabase `item_secrets` table (never exposed on `lost_items` or the public feed). Finders submit identifying answers through a verification modal for owner review.
 * **Profile, Auth & Cloud Sync (`ProfileScreen.kt`, `QuantumFindRepository.kt`, `SupabaseProvider.kt`):**
     * Dedicated **4th "Profile" tab** with Email/Password and Magic Link sign-in via **Supabase Auth**.
     * Profile photo picker (`ImageCompressionUtil.kt`) that downscales and compresses avatars on-device to **under 100 KB JPEG** before uploading to the Supabase `avatars` bucket at `{userId}/avatar.jpg`.
     * Editable user details: Full Name, Date of Birth (with auto-calculated read-only Age), Email, Phone, **6 campus roles** (Student, Teaching Staff, Non-Teaching Staff, Office Staff, Worker, Admin), and **16 SWVSM educational institutions**.
-    * Live sync with **Supabase** (`profiles`, `lost_items`, `resolved_logs`) backed by a local **Room v4** SQLite cache (`quantumfind_swvsm.db`) for offline continuity.
+    * Live sync with **Supabase** (`profiles`, `lost_items`, owner-only `item_secrets`, and auth-scoped `resolved_logs`) backed by a local **Room v4** SQLite cache (`quantumfind_swvsm.db`) for offline continuity.
 * **Auto-Purge Resolution Workflow (`ResolveItemDialog.kt`):**
     * **Mark as Found & Handed Over** invokes the Supabase RPC `resolve_and_purge_item(p_item_id, p_finder_id, p_finder_name)`.
     * Archives only a lightweight audit entry (item name, category, zone, owner, and finder) into `resolved_logs` (shown in **Recovery History** on the Profile tab), deletes the heavy active row from `lost_items`, and deletes any associated photo from the `item-photos` Storage bucket to protect storage at campus scale.
@@ -86,7 +88,7 @@ app/src/main/java/com/example/
 │   ├── QuantumFindDatabase.kt       # Room v4 database with migrations (2→3, 3→4)
 │   ├── QuantumFindRepository.kt     # Cloud sync, avatar upload, auto-purge & local cache
 │   └── supabase/
-│       ├── SupabaseDtos.kt          # Serializable DTOs for Supabase tables
+│       ├── SupabaseDtos.kt          # Serializable DTOs (Profile, LostItem, ItemSecret, ResolvedLog)
 │       └── SupabaseProvider.kt      # Lazy Supabase client wired to BuildConfig
 ├── model/
 │   └── Models.kt                    # 14 categories, 125 colors, 14 zones, 6 roles, 16 institutions
@@ -116,7 +118,7 @@ app/src/main/java/com/example/
 * Latest stable **Android Studio**
 * An Android device (API 24+) with **USB debugging** enabled, or an Android Emulator
 * *(Optional)* A **Firebase** project for live Gemini intake via Firebase AI Logic
-* *(Optional)* A **Supabase** project with `profiles`, `lost_items`, `resolved_logs` tables, `avatars` & `item-photos` Storage buckets, and the `resolve_and_purge_item` RPC function for cloud sync
+* *(Optional)* A **Supabase** project with `profiles`, `lost_items`, `item_secrets`, and `resolved_logs` tables, `avatars` & `item-photos` Storage buckets, and the `resolve_and_purge_item` RPC function for cloud sync
 
 ### Setup Steps
 1. Clone or download this repository and open the root `QuantumFind` folder in **Android Studio**.
