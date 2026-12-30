@@ -51,7 +51,7 @@ Built as a solo first-year B.Tech CSE project at **TKIET Warananagar**, the deve
 * **Auto-Purge Resolution Workflow (`ResolveItemDialog.kt`):**
     * **Mark as Found & Handed Over** invokes the Supabase RPC `resolve_and_purge_item(p_item_id, p_finder_id, p_finder_name)`.
     * Archives only a lightweight audit entry (item name, category, zone, owner, and finder) into `resolved_logs` (shown in **Recovery History** on the Profile tab), deletes the heavy active row from `lost_items`, and deletes any associated photo from the `item-photos` Storage bucket to protect storage at campus scale.
-* **Polished Edge-to-Edge Alpha UI:**
+* **Edge-To-Edge Polished Beta Alpha UI:**
     * Clean status bar / display cutout / navigation bar insets (`MainActivity.kt`, `NeoBrutalistComponents.kt`) with `adjustResize` keyboard handling.
     * Calm navy/teal/white design system with zero pre-loaded demo/sample data, clean empty-state cards on Feed and Alerts, and a dynamic header badge (`<FirstName> • SWVSM` or `SWVSM Open Beta`).
 
@@ -97,7 +97,7 @@ app/src/main/java/com/example/
 │   ├── components/
 │   │   ├── AiIntakeCard.kt          # Text + Speak-to-Fill voice intake card
 │   │   ├── BlindClaimModal.kt       # Hidden-detail verification sheet
-│   │   ├── NeoBrutalistComponents.kt# Shared header, shadows, category grid, chips
+│   │   ├── NeoBrutalistComponents.kt # Shared header, shadows, category grid, chips
 │   │   ├── ResolveItemDialog.kt     # Handover & auto-purge confirmation dialog
 │   │   └── SwvsmCampusMap.kt        # Leaflet.js WebView satellite/street campus map
 │   ├── screens/
