@@ -39,6 +39,13 @@ data class LostItemDto(
 )
 
 @Serializable
+data class ItemSecretDto(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("owner_id") val ownerId: String,
+    @SerialName("hidden_detail") val hiddenDetail: String,
+)
+
+@Serializable
 data class ResolvedLogDto(
     val id: String? = null,
     @SerialName("original_item_id") val originalItemId: String? = null,

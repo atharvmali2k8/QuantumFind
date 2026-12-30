@@ -144,7 +144,7 @@ app/src/main/java/com/example/
 - [x] Supabase Auth, PostgREST & Storage integration synced with Room v4 offline cache
 - [x] Auto-purge resolution workflow (`resolve_and_purge_item` RPC + Storage photo cleanup + Recovery History)
 - [ ] **Push Notifications:** Wire **Firebase Cloud Messaging (FCM)** for priority-tiered zone and campus-wide broadcasts
-- [ ] **Strict PostGIS Geofencing & RLS Hardening:** Add exact PostGIS radius queries, SWVSM campus polygon boundaries, and verify RLS policies across `profiles`, `lost_items` (`hidden_detail`), and `resolved_logs`
+- [ ] **Strict PostGIS Geofencing & RLS Hardening:** Add exact PostGIS radius queries, SWVSM campus polygon boundaries, and verify RLS policies across `profiles`, `lost_items`, `item_secrets`, and `resolved_logs`
 - [ ] **Multimodal Matching:** Add `pgvector` semantic text/photo matching between lost and found reports to notify both parties automatically
 - [ ] **Verification & Pilot:** Roll out Tier 1 SWVSM campus verification, sandbox Tier 2 DigiLocker/KYC flow, and run a 30-day controlled pilot
 
@@ -153,7 +153,7 @@ app/src/main/java/com/example/
 ## Security Note
 
 * `local.properties`, `.env`, `debug.keystore`, and `app/google-services.json` are excluded via `.gitignore`. **Never** commit Supabase keys, service-role secrets, signing keystores, Firebase configs, or real user identity records to pull requests or forks.
-* For production deployments, ensure Row Level Security (RLS) restricts `hidden_detail` reads strictly to the report owner, scopes `avatars` uploads to `{userId}/avatar.jpg`, and sets explicit grants on `resolved_logs` for authenticated users only.
+* Private verification answers (`hidden_detail`) are stored separately in the owner-only `item_secrets` Supabase table instead of `lost_items`. For production deployments, ensure Row Level Security (RLS) restricts `item_secrets` strictly to `auth.uid() = owner_id`, scopes `avatars` uploads to `{userId}/avatar.jpg`, and sets explicit grants on `resolved_logs` for authenticated users only.
 
 ---
 

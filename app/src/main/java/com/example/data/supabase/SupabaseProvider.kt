@@ -12,6 +12,7 @@ object SupabaseProvider {
     const val BUCKET_ITEM_PHOTOS = "item-photos"
     const val TABLE_PROFILES = "profiles"
     const val TABLE_LOST_ITEMS = "lost_items"
+    const val TABLE_ITEM_SECRETS = "item_secrets"
     const val TABLE_RESOLVED_LOGS = "resolved_logs"
     const val RPC_RESOLVE_AND_PURGE = "resolve_and_purge_item"
 

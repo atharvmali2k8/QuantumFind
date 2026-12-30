@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import com.example.data.supabase.ItemSecretDto
 import com.example.data.supabase.LostItemDto
 import com.example.data.supabase.ProfileDto
 import com.example.data.supabase.ResolvedLogDto
@@ -21,6 +22,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,22 @@ import java.io.File
 
 private const val TAG = "QuantumFindRepo"
 private const val LOCAL_PROFILE_ID = "local-profile"
+private val PUBLIC_LOST_ITEM_COLUMNS = Columns.list(
+    "id",
+    "owner_id",
+    "created_at",
+    "item_name",
+    "category",
+    "color_shape",
+    "identifiable_trait",
+    "urgency",
+    "alert_scope",
+    "campus_zone",
+    "exact_sub_location",
+    "radius_meters",
+    "photo_path",
+    "status",
+)
 
 data class CloudSyncResult(
     val syncedReports: Int = 0,
@@ -253,13 +271,30 @@ class QuantumFindRepository(
                 }
             }
 
-            // 2. Sync active lost_items
+            // 2. Sync active lost_items (public columns only — never read lost_items.hidden_detail)
             val remoteItems = postgrest
                 .from(SupabaseProvider.TABLE_LOST_ITEMS)
-                .select {
+                .select(columns = PUBLIC_LOST_ITEM_COLUMNS) {
                     filter { eq("status", "Active") }
                 }
                 .decodeList<LostItemDto>()
+
+            // 2b. Fetch signed-in owner's private verification details from item_secrets (RLS-scoped)
+            val secretsByItemId: Map<String, String> = if (authId != null) {
+                runCatching {
+                    postgrest
+                        .from(SupabaseProvider.TABLE_ITEM_SECRETS)
+                        .select {
+                            filter { eq("owner_id", authId) }
+                        }
+                        .decodeList<ItemSecretDto>()
+                        .associate { it.itemId to it.hiddenDetail }
+                }.onFailure { e ->
+                    Log.w(TAG, "Failed to sync owner item_secrets", e)
+                }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
 
             dao.deleteSyncedLostItems()
             remoteItems.forEach { dto ->
@@ -276,7 +311,7 @@ class QuantumFindRepository(
                         primaryColor = color.ifBlank { "Unspecified" },
                         shapeSize = shape.ifBlank { "Standard size" },
                         identifiableTrait = dto.identifiableTrait.orEmpty(),
-                        hiddenVerificationDetail = dto.hiddenDetail.orEmpty(),
+                        hiddenVerificationDetail = dto.id?.let { secretsByItemId[it] }.orEmpty(),
                         urgency = dto.urgency.uppercase(),
                         isCampusWide = isCampusWide,
                         campusZone = if (isCampusWide) null else dto.campusZone,
@@ -384,6 +419,7 @@ class QuantumFindRepository(
             )
         )
 
+        val cleanHiddenDetail = hiddenVerificationDetail.trim()
         if (SupabaseProvider.isConfigured && authId != null) {
             runCatching {
                 val created = SupabaseProvider.client.postgrest
@@ -395,7 +431,7 @@ class QuantumFindRepository(
                             category = category.name,
                             colorShape = packColorShape(primaryColor, shapeSize),
                             identifiableTrait = identifiableTrait.trim(),
-                            hiddenDetail = hiddenVerificationDetail.trim(),
+                            hiddenDetail = null,
                             urgency = urgency.name,
                             alertScope = if (isCampusWide) "Campus-Wide" else "Zone",
                             campusZone = cleanZone,
@@ -404,7 +440,7 @@ class QuantumFindRepository(
                             status = "Active",
                         )
                     ) {
-                        select()
+                        select(columns = PUBLIC_LOST_ITEM_COLUMNS)
                     }
                     .decodeSingleOrNull<LostItemDto>()
 
@@ -415,6 +451,17 @@ class QuantumFindRepository(
                         ownerId = created.ownerId ?: authId,
                         photoPath = created.photoPath,
                     )
+                    if (cleanHiddenDetail.isNotBlank()) {
+                        SupabaseProvider.client.postgrest
+                            .from(SupabaseProvider.TABLE_ITEM_SECRETS)
+                            .insert(
+                                ItemSecretDto(
+                                    itemId = remoteUuid,
+                                    ownerId = authId,
+                                    hiddenDetail = cleanHiddenDetail,
+                                )
+                            )
+                    }
                 }
             }.onFailure { e ->
                 Log.w(TAG, "Report saved locally; Supabase insert failed", e)
