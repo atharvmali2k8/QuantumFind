@@ -10,6 +10,9 @@ import com.example.model.UrgencyLevel
 @Entity(tableName = "lost_items")
 data class LostItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val remoteId: String? = null,
+    val ownerId: String? = null,
+    val photoPath: String? = null,
     val name: String,
     val category: String,
     val primaryColor: String,
@@ -20,6 +23,7 @@ data class LostItemEntity(
     val urgency: String,
     val isCampusWide: Boolean,
     val campusZone: String?,
+    val exactSubLocation: String? = null,
     val radiusMeters: Int?,
     val postedAtMillis: Long,
     val reporterName: String,
@@ -53,4 +57,37 @@ data class CampusAlertEntity(
 ) {
     val typeEnum: AlertType
         get() = runCatching { AlertType.valueOf(type) }.getOrDefault(AlertType.DISPATCHED)
+}
+
+@Entity(tableName = "user_profiles")
+data class UserProfileEntity(
+    @PrimaryKey val id: String,
+    val fullName: String,
+    val dobIso: String? = null,
+    val email: String,
+    val phone: String = "",
+    val institution: String,
+    val role: String = "Student",
+    val avatarUrl: String? = null,
+    val localAvatarPath: String? = null,
+    val avatarSizeKb: Int? = null,
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "resolved_logs")
+data class ResolvedLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val remoteId: String? = null,
+    val originalItemId: String? = null,
+    val itemName: String,
+    val category: String,
+    val campusZone: String? = null,
+    val ownerId: String? = null,
+    val ownerName: String? = null,
+    val finderId: String? = null,
+    val finderName: String? = null,
+    val resolvedAtMillis: Long = System.currentTimeMillis(),
+) {
+    val categoryEnum: ItemCategory
+        get() = runCatching { ItemCategory.valueOf(category) }.getOrDefault(ItemCategory.OTHER)
 }

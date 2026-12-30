@@ -61,8 +61,8 @@ data class CampusLatLng(
 )
 
 object CampusZones {
-    // Verified SWVSM / TKIET Warananagar campus center (Kolhapur, Maharashtra)
-    val campusCenter = CampusLatLng(16.855888, 74.196661)
+    // SWVSM / TKIET Warananagar campus center (Kolhapur, Maharashtra)
+    val campusCenter = CampusLatLng(16.8540, 74.1970)
 
     val zones = listOf(
         "Mechanical",
@@ -81,23 +81,23 @@ object CampusZones {
         "YC Library",
     )
 
-    // Approximate per-zone offsets around the verified TKIET/SWVSM Warananagar center
-    // so markers for distinct campus zones do not stack directly on top of one another.
+    // Approximate per-zone offsets around SWVSM / TKIET Warananagar (16.8540, 74.1970)
+    // so markers for distinct campus zones stay clearly separated on the satellite map.
     val zoneCoordinates: Map<String, CampusLatLng> = mapOf(
-        "Mechanical" to CampusLatLng(16.85655, 74.19595),
-        "Chemical" to CampusLatLng(16.85685, 74.19665),
-        "Civil" to CampusLatLng(16.85640, 74.19735),
-        "Electrical and Electronics" to CampusLatLng(16.85595, 74.19570),
-        "CSE Wing A" to CampusLatLng(16.85595, 74.19665),
-        "CSE Wing B" to CampusLatLng(16.85555, 74.19695),
-        "MCA" to CampusLatLng(16.85525, 74.19625),
-        "MBA" to CampusLatLng(16.85505, 74.19705),
-        "Pharmacy" to CampusLatLng(16.85695, 74.19755),
-        "Biotechnology" to CampusLatLng(16.85615, 74.19780),
-        "Ideas Lab" to CampusLatLng(16.85560, 74.19610),
-        "College Canteen" to CampusLatLng(16.85520, 74.19560),
-        "TKIET Library" to CampusLatLng(16.85575, 74.19735),
-        "YC Library" to CampusLatLng(16.85485, 74.19655),
+        "Mechanical" to CampusLatLng(16.85466, 74.19629),
+        "Chemical" to CampusLatLng(16.85496, 74.19699),
+        "Civil" to CampusLatLng(16.85451, 74.19769),
+        "Electrical and Electronics" to CampusLatLng(16.85406, 74.19604),
+        "CSE Wing A" to CampusLatLng(16.85406, 74.19699),
+        "CSE Wing B" to CampusLatLng(16.85366, 74.19729),
+        "MCA" to CampusLatLng(16.85336, 74.19659),
+        "MBA" to CampusLatLng(16.85316, 74.19739),
+        "Pharmacy" to CampusLatLng(16.85506, 74.19789),
+        "Biotechnology" to CampusLatLng(16.85426, 74.19814),
+        "Ideas Lab" to CampusLatLng(16.85371, 74.19644),
+        "College Canteen" to CampusLatLng(16.85331, 74.19594),
+        "TKIET Library" to CampusLatLng(16.85386, 74.19769),
+        "YC Library" to CampusLatLng(16.85296, 74.19689),
     )
 
     fun coordinatesFor(zone: String?): CampusLatLng {
@@ -112,6 +112,34 @@ object CampusZones {
         "Department Office",
         "TKIET Library Desk",
         "Student Welfare Cell",
+    )
+
+    val userRoles = listOf(
+        "Student",
+        "Teaching Staff",
+        "Non-Teaching Staff",
+        "Office Staff",
+        "Worker",
+        "Admin",
+    )
+
+    val institutions = listOf(
+        "Tatyasaheb Kore Institute of Engineering and Technology (TKIET), Warananagar",
+        "TKIET Polytechnic, Warananagar",
+        "Tatyasaheb Kore College of Pharmacy (B.Pharm & M.Pharm), Warananagar",
+        "Tatyasaheb Kore College of Pharmacy (D.Pharm), Warananagar",
+        "Tatyasaheb Kore Institute of Veterinary & Animal Science (TKIVAS), Warananagar",
+        "Tatyasaheb Kore Industrial Training Institute (I.T.I.), Warananagar",
+        "Tatyasaheb Kore Training Cum Production Centre (T.C.P.C.), Warananagar",
+        "Yashwantrao Chavan Warana Mahavidyalaya (YCWM), Warananagar",
+        "Tatyasaheb Kore College of Architecture, Warananagar",
+        "Tatyasaheb Kore Shikshanshastra Mahavidyalaya (B.Ed.), Warananagar",
+        "Savitribai Vishwanath Kore D.Ed. College, Warananagar",
+        "Warana School of Law, Warananagar",
+        "Warana University, Warananagar",
+        "Tatyasaheb Kore Military Academy (TKMA), Vinaynagar",
+        "SWVSM Schools (English Academy / Warana Vidyalaya / Vidyamandir)",
+        "SWVSM Central Administration & Staff",
     )
 
     val colorCatalog: List<ColorOption> = listOf(
@@ -301,10 +329,29 @@ fun formatRelativeTime(timestampMillis: Long, nowMillis: Long = System.currentTi
     }
 }
 
-fun formatAlertScope(isCampusWide: Boolean, campusZone: String?, radiusMeters: Int?): String {
+fun formatZoneWithSubLocation(
+    campusZone: String?,
+    exactSubLocation: String?,
+): String {
+    val zone = campusZone?.trim().orEmpty()
+    val sub = exactSubLocation?.trim().orEmpty()
+    return when {
+        zone.isNotEmpty() && sub.isNotEmpty() -> "$zone • $sub"
+        zone.isNotEmpty() -> zone
+        sub.isNotEmpty() -> sub
+        else -> "SWVSM"
+    }
+}
+
+fun formatAlertScope(
+    isCampusWide: Boolean,
+    campusZone: String?,
+    radiusMeters: Int?,
+    exactSubLocation: String? = null,
+): String {
     return if (isCampusWide || campusZone.isNullOrBlank()) {
         "Campus-Wide Alert (SWVSM)"
     } else {
-        "Within ${radiusMeters ?: 200}m of $campusZone"
+        "Within ${radiusMeters ?: 200}m of ${formatZoneWithSubLocation(campusZone, exactSubLocation)}"
     }
 }

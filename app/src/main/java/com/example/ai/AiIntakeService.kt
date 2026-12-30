@@ -39,6 +39,11 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+private val EXPLICIT_SIZE_CAPACITY_REGEX = Regex(
+    """\b(\d+(?:\.\d+)?\s*(?:ml|mL|l|L|litre|litres|liter|liters|cm|mm|inch|inches|in|ft|kg|g)|half\s+(?:a\s+)?lit(?:re|er)|quarter\s+(?:a\s+)?lit(?:re|er)|a[345]|bifold|trifold|pocket[- ]?sized|mini|small|medium|large|compact|slim|tall|short|round|cylindrical|rectangular|square|flat)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
 enum class ExtractionSource {
     GEMINI,
     LOCAL_FALLBACK,
@@ -52,6 +57,7 @@ data class AiIntakeResult(
     val identifiableTrait: String,
     val knowsArea: Boolean,
     val campusZone: String?,
+    val exactSubLocation: String = "",
     val radiusMeters: Int,
     val followUpMessage: String,
     val missingFields: List<String>,
@@ -65,50 +71,70 @@ object AiIntakeService {
     private val intakeSchema = Schema.obj(
         properties = mapOf(
             "itemName" to Schema.string(
-                description = "Clean short title of the lost item, e.g. 'Black Leather Wallet', 'Blue Milton Steel Bottle'"
+                description = "Short item title using ONLY words stated by the user (e.g., 'Black Wallet', 'Blue Bottle', 'Calculator'). Never invent brands, materials, or capacities."
             ),
             "category" to Schema.enumeration(
                 values = ItemCategory.entries.map { it.name },
                 description = "Best matching category enum name"
             ),
             "primaryColor" to Schema.string(
-                description = "Primary color if mentioned, or empty string if omitted",
+                description = "ONLY the exact primary color explicitly stated by the user, or empty string if none was mentioned.",
                 nullable = true
             ),
             "shapeSize" to Schema.string(
-                description = "Concise shape/size inferred or stated, e.g. 'Compact bifold wallet', '1L cylindrical steel bottle'",
+                description = "ONLY explicit size, capacity, measurement, or shape stated by the user (e.g., '500ml', 'half litre' -> '500ml', 'small'). NEVER infer, guess, or invent defaults. Empty string if omitted.",
+                nullable = true
+            ),
+            "colorShape" to Schema.string(
+                description = "Combined factual color/size/shape ONLY from what the user explicitly stated (e.g., 'Blue, 500ml'). Empty string if neither was stated.",
                 nullable = true
             ),
             "identifiableTrait" to Schema.string(
-                description = "Specific visible mark, material, brand, tear, sticker, dent, or scratch",
+                description = "ONLY visible marks, materials, brands, stickers, scratches, or buying notes explicitly stated by the user (gently fixing speech-to-text typos). Empty string if omitted.",
                 nullable = true
             ),
             "knowsArea" to Schema.boolean(
-                description = "True only if the user mentioned a specific campus building or zone; false if they said anywhere, don't know, or omitted location"
+                description = "True only if the user mentioned a specific campus building or zone; false if they said anywhere, don't know, or omitted location."
             ),
             "campusZone" to Schema.string(
                 description = "One of: ${validZones.joinToString(", ")}. Empty string if unknown.",
                 nullable = true
             ),
+            "exactSubLocation" to Schema.string(
+                description = "Specific room, floor, lab, bench, cabin, desk, corridor, or landmark inside the zone stated by the user. Empty string if not mentioned.",
+                nullable = true
+            ),
             "radiusMeters" to Schema.integer(
-                description = "Suggested alert radius in meters between 50 and 500, snapped to multiples of 50 (e.g. 150 or 200)"
+                description = "Suggested alert radius in meters between 50 and 500, snapped to multiples of 50 (e.g. 150 or 200)."
             ),
             "missingFields" to Schema.array(
                 items = Schema.string(),
-                description = "At most 2 short field names the user should double-check if missing or vague (e.g., 'Primary Color', 'Location', 'Identifiable Trait')"
+                description = "At most 2 short field names the user should fill or verify if missing (e.g., 'Primary Color', 'Shape / Size', 'Location', 'Identifiable Trait')."
             ),
             "followUpMessage" to Schema.string(
-                description = "A warm, calming 1-2 sentence reply reassuring the user, reminding them to add a private Hidden Verification Detail before dispatching, and politely noting 1-2 missing fields if any."
+                description = "A warm, calming 1-2 sentence reply acknowledging only what the user actually said, reminding them to add a private Hidden Verification Detail before dispatching, and politely noting 1-2 missing fields if any."
             ),
         ),
-        optionalProperties = listOf("primaryColor", "shapeSize", "identifiableTrait", "campusZone"),
+        optionalProperties = listOf(
+            "primaryColor",
+            "shapeSize",
+            "colorShape",
+            "identifiableTrait",
+            "campusZone",
+            "exactSubLocation",
+        ),
     )
 
     private val systemPrompt = content {
         text(
             """
             You are QuantumFind's calming intake assistant for the SWVSM educational campus.
-            Extract structured lost-item details from a stressed student's short message.
+            Strict grounded extraction rules:
+            - Extract ONLY details explicitly stated by the user. NEVER invent, assume, or override measurements, capacities, brands, or shapes (for example, if the user says '500ml' or 'half litre', output '500ml', NEVER '1L' or 'tall cylindrical').
+            - Clean up obvious voice-to-text typos gently (e.g., 'I both for 10 rupees' -> 'Bought for ₹10') while keeping every factual detail intact.
+            - Split details cleanly across itemName, category, colorShape (only actual color/size/shape mentioned), primaryColor, shapeSize, identifiableTrait, campusZone, and exactSubLocation.
+            - If the user does NOT state a color, shape, size, capacity, trait, brand, material, zone, or exact spot, leave that field as an empty string "". Do NOT guess or fill generic defaults.
+
             Allowed campus zones: ${validZones.joinToString(", ")}.
             Zone mapping rules:
             - "mechanical" or "mech" or "workshop" -> "Mechanical"
@@ -126,6 +152,7 @@ object AiIntakeService {
             - "tkiet library" or "tkiet" or general "library" / "reading hall" -> "TKIET Library"
             - "yc library" or "yc" -> "YC Library"
             - If the user says "anywhere", "don't know", "not sure", or mentions no location, set knowsArea=false and campusZone="".
+
             Category enum mapping:
             - Phones, smartphones, tablets, iPads -> PHONES_TABLETS
             - Laptops, MacBooks, chargers, adapters, power banks, cables -> LAPTOPS_CHARGERS
@@ -141,13 +168,14 @@ object AiIntakeService {
             - Jackets, hoodies, caps, shirts, shoes, footwear -> CLOTHING_FOOTWEAR
             - Helmets, cycles, bicycles, riding gloves -> HELMETS_CYCLES
             - Anything else -> OTHER
-            Do NOT invent a color if none was stated—leave primaryColor empty so the user knows to double-check it.
+
             Always keep followUpMessage warm, concise, and calming, and remind the user to add one private 'Hidden Verification Detail' before dispatching.
             """.trimIndent()
         )
     }
 
     private fun buildConfig(level: ThinkingLevel) = generationConfig {
+        temperature = 0.1f
         responseMimeType = "application/json"
         responseSchema = intakeSchema
         maxOutputTokens = 4096
@@ -197,14 +225,14 @@ object AiIntakeService {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary Gemini model hit transient failure; falling back", e)
+            Log.w(TAG, "Primary Gemini model hit transient failure (${e::class.simpleName}): ${e.message}; falling back", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
 
     /**
-     * Parses a messy natural-language lost-item message using Firebase AI Logic (Gemini)
-     * with a smart local keyword fallback if the cloud call is unavailable.
+     * Parses a natural-language lost-item message using Firebase AI Logic (Gemini)
+     * with a strictly grounded local fallback if the cloud call is unavailable.
      */
     suspend fun extractLostItem(rawText: String): AiIntakeResult {
         val cleaned = rawText.trim()
@@ -217,34 +245,43 @@ object AiIntakeService {
                 buffer.toString()
             }
             if (jsonString.isBlank()) {
-                Log.w(TAG, "Gemini returned empty JSON; using local keyword parser fallback.")
+                Log.e(TAG, "Gemini returned empty JSON response. Falling back to offline quick-fill.")
                 parseLocally(cleaned)
             } else {
                 parseGeminiJson(jsonString, cleaned)
             }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) {
-                Log.w(TAG, "Gemini intake timed out; switching to local keyword parser.", e)
+                Log.e(TAG, "Gemini intake timed out (${e::class.simpleName}): ${e.message}. Falling back to offline quick-fill.", e)
                 parseLocally(cleaned)
             } else {
                 throw e
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Gemini intake failed; switching to local keyword parser.", e)
+            Log.e(TAG, "Gemini intake failed (${e::class.simpleName}): ${e.message}. Falling back to offline quick-fill.", e)
             parseLocally(cleaned)
         }
     }
 
     private fun parseGeminiJson(jsonString: String, rawText: String): AiIntakeResult {
         val json = JSONObject(jsonString)
-        val itemName = json.optString("itemName").trim()
+        val itemName = json.optString("itemName").takeUnless { it == "null" }.orEmpty().trim()
         val categoryRaw = json.optString("category").trim()
         val category = runCatching { ItemCategory.valueOf(categoryRaw) }.getOrDefault(ItemCategory.OTHER)
         val primaryColor = json.optString("primaryColor").takeUnless { it == "null" }.orEmpty().trim()
-        val shapeSize = json.optString("shapeSize").takeUnless { it == "null" }.orEmpty().trim()
+        val rawShapeSize = json.optString("shapeSize").takeUnless { it == "null" }.orEmpty().trim()
+        val rawColorShape = json.optString("colorShape").takeUnless { it == "null" }.orEmpty().trim()
+        val shapeSize = rawShapeSize.ifBlank {
+            // Only extract explicit non-color portion if Gemini put size/shape solely in colorShape.
+            rawColorShape.takeIf { it.isNotBlank() && !it.equals(primaryColor, ignoreCase = true) }
+                ?.replace(Regex(Regex.escape(primaryColor), RegexOption.IGNORE_CASE), "")
+                ?.trim(' ', ',', '|', '-', '/')
+                .orEmpty()
+        }
         val identifiableTrait = json.optString("identifiableTrait").takeUnless { it == "null" }.orEmpty().trim()
         val knowsArea = json.optBoolean("knowsArea", false)
         val rawZone = json.optString("campusZone").takeUnless { it == "null" }.orEmpty().trim()
+        val exactSubLocation = json.optString("exactSubLocation").takeUnless { it == "null" }.orEmpty().trim()
         val matchedZone = validZones.firstOrNull { it.equals(rawZone, ignoreCase = true) }
         val finalKnowsArea = knowsArea && matchedZone != null
         val radius = ((json.optInt("radiusMeters", 150) / 50.0).toInt() * 50).coerceIn(50, 500)
@@ -257,7 +294,7 @@ object AiIntakeService {
                 if (value.isNotEmpty()) missing.add(value)
             }
         }
-        val followUp = json.optString("followUpMessage").trim()
+        val followUp = json.optString("followUpMessage").takeUnless { it == "null" }.orEmpty().trim()
 
         val filledKeys = mutableSetOf<String>()
         if (itemName.isNotEmpty()) filledKeys.add("itemName")
@@ -265,10 +302,11 @@ object AiIntakeService {
         if (primaryColor.isNotEmpty()) filledKeys.add("primaryColor")
         if (shapeSize.isNotEmpty()) filledKeys.add("shapeSize")
         if (identifiableTrait.isNotEmpty()) filledKeys.add("identifiableTrait")
+        if (finalKnowsArea && exactSubLocation.isNotEmpty()) filledKeys.add("exactSubLocation")
         filledKeys.add("location")
 
         val safeFollowUp = followUp.ifEmpty {
-            buildCalmingFollowUp(missing, finalKnowsArea, matchedZone)
+            buildCalmingFollowUp(missing, finalKnowsArea, matchedZone, exactSubLocation)
         }
 
         return AiIntakeResult(
@@ -279,6 +317,7 @@ object AiIntakeService {
             identifiableTrait = identifiableTrait,
             knowsArea = finalKnowsArea,
             campusZone = matchedZone,
+            exactSubLocation = if (finalKnowsArea) exactSubLocation else "",
             radiusMeters = if (finalKnowsArea) radius else 200,
             followUpMessage = safeFollowUp,
             missingFields = missing,
@@ -288,12 +327,14 @@ object AiIntakeService {
     }
 
     /**
-     * Deterministic smart keyword parser fallback for zero-error offline reliability.
+     * Strictly grounded offline quick-fill fallback. Never invents default shapes, capacities,
+     * materials, or brands that the user did not explicitly state.
      */
     fun parseLocally(rawText: String): AiIntakeResult {
-        val lower = rawText.lowercase()
+        val cleanedText = gentlyFixVoiceTypos(rawText.trim())
+        val lower = cleanedText.lowercase()
 
-        // 1. Color extraction (match longest catalog shade with word boundaries to avoid false positives like "covered" -> "Red")
+        // 1. Color extraction (only exact shades mentioned by the user)
         val detectedColor = CampusZones.colorCatalog
             .sortedByDescending { it.name.length }
             .firstOrNull { option ->
@@ -304,105 +345,154 @@ object AiIntakeService {
             ?: when {
                 Regex("\\b(transparent|clear)\\b").containsMatchIn(lower) -> "Transparent / Clear"
                 Regex("\\b(multicolor|multi-color|rainbow)\\b").containsMatchIn(lower) -> "Multicolor"
-                Regex("\\b(grey|gray)\\b").containsMatchIn(lower) -> "Space Grey"
+                Regex("\\b(grey|gray)\\b").containsMatchIn(lower) -> "Grey"
                 else -> ""
             }
 
-        // 2. Category & Item Name / Shape heuristics
-        val (category, baseName, defaultShape) = when {
+        // 2. Category & grounded item name ONLY (no invented material/brand/wireless adjectives)
+        val (category, baseName) = when {
             lower.contains("wallet") || lower.contains("purse") || lower.contains("cash") ->
-                Triple(ItemCategory.WALLETS_CASH, "Leather Wallet", "Compact bifold wallet")
+                ItemCategory.WALLETS_CASH to when {
+                    lower.contains("purse") -> "Purse"
+                    lower.contains("cash") && !lower.contains("wallet") -> "Cash"
+                    else -> "Wallet"
+                }
+
             lower.contains("id card") || lower.contains("college id") || lower.contains("lanyard") ||
                 lower.contains("passport") || lower.contains("license") || lower.contains("document") || lower.contains("atm") ->
-                Triple(ItemCategory.ID_CARDS_DOCUMENTS, "SWVSM ID Card", "Standard ID card")
+                ItemCategory.ID_CARDS_DOCUMENTS to when {
+                    lower.contains("passport") -> "Passport"
+                    lower.contains("license") -> "License"
+                    lower.contains("atm") -> "ATM Card"
+                    lower.contains("lanyard") && !lower.contains("id") -> "Lanyard"
+                    else -> "ID Card"
+                }
+
             lower.contains("phone") || lower.contains("moto") || lower.contains("iphone") ||
                 lower.contains("mobile") || lower.contains("tablet") || lower.contains("ipad") ->
-                Triple(ItemCategory.PHONES_TABLETS, if (lower.contains("moto")) "Moto Phone" else "Smartphone", "Slim rectangular device")
+                ItemCategory.PHONES_TABLETS to when {
+                    lower.contains("ipad") -> "iPad"
+                    lower.contains("tablet") -> "Tablet"
+                    lower.contains("iphone") -> "iPhone"
+                    lower.contains("moto") -> "Moto Phone"
+                    else -> "Phone"
+                }
+
             lower.contains("laptop") || lower.contains("macbook") || lower.contains("charger") ||
                 lower.contains("power bank") || lower.contains("adapter") ->
-                Triple(
-                    ItemCategory.LAPTOPS_CHARGERS,
-                    if (lower.contains("laptop") || lower.contains("macbook")) "Laptop" else "Charger",
-                    if (lower.contains("laptop") || lower.contains("macbook")) "Slim notebook laptop" else "Compact adapter and cable",
-                )
+                ItemCategory.LAPTOPS_CHARGERS to when {
+                    lower.contains("macbook") -> "MacBook"
+                    lower.contains("laptop") -> "Laptop"
+                    lower.contains("power bank") -> "Power Bank"
+                    lower.contains("adapter") -> "Adapter"
+                    else -> "Charger"
+                }
+
             lower.contains("earbud") || lower.contains("airpod") || lower.contains("headphone") || lower.contains("neckband") ->
-                Triple(ItemCategory.EARBUDS_AUDIO, "Wireless Earbuds", "Pocket-sized charging case")
-            lower.contains("calculator") || lower.contains("casio") || lower.contains("lab coat") || lower.contains("drafter") -> {
-                val brand = if (lower.contains("casio")) "Casio Calculator" else "Scientific Calculator"
-                Triple(ItemCategory.CALCULATORS_LAB_GEAR, brand, "Handheld rectangular calculator")
-            }
+                ItemCategory.EARBUDS_AUDIO to when {
+                    lower.contains("airpod") -> "AirPods"
+                    lower.contains("headphone") -> "Headphones"
+                    lower.contains("neckband") -> "Neckband"
+                    else -> "Earbuds"
+                }
+
+            lower.contains("calculator") || lower.contains("casio") || lower.contains("lab coat") || lower.contains("drafter") ->
+                ItemCategory.CALCULATORS_LAB_GEAR to when {
+                    lower.contains("lab coat") -> "Lab Coat"
+                    lower.contains("drafter") -> "Drafter"
+                    lower.contains("casio") -> "Casio Calculator"
+                    else -> "Calculator"
+                }
+
             lower.contains("key") ->
-                Triple(ItemCategory.KEYS_KEYCHAINS, "Keys", "Metal key ring set")
-            lower.contains("bottle") || lower.contains("milton") || lower.contains("flask") || lower.contains("tiffin") || lower.contains("lunch") -> {
-                val name = when {
-                    lower.contains("tiffin") || lower.contains("lunch") -> "Tiffin Box"
+                ItemCategory.KEYS_KEYCHAINS to if (lower.contains("keychain")) "Keychain" else "Keys"
+
+            lower.contains("bottle") || lower.contains("milton") || lower.contains("flask") || lower.contains("tiffin") || lower.contains("lunch") ->
+                ItemCategory.WATER_BOTTLES_TIFFINS to when {
+                    lower.contains("tiffin") -> "Tiffin Box"
+                    lower.contains("lunch") -> "Lunch Box"
+                    lower.contains("flask") -> "Flask"
                     lower.contains("milton") && lower.contains("steel") -> "Milton Steel Bottle"
                     lower.contains("milton") -> "Milton Bottle"
-                    lower.contains("steel") -> "Steel Water Bottle"
-                    else -> "Water Bottle"
+                    lower.contains("steel") -> "Steel Bottle"
+                    else -> "Bottle"
                 }
-                Triple(
-                    ItemCategory.WATER_BOTTLES_TIFFINS,
-                    name,
-                    if (lower.contains("tiffin") || lower.contains("lunch")) "Stackable lunch box" else "Tall cylindrical bottle, ~1L",
-                )
-            }
+
             lower.contains("bag") || lower.contains("backpack") || lower.contains("rucksack") ->
-                Triple(ItemCategory.BAGS_BACKPACKS, "Backpack", "Standard campus backpack")
+                ItemCategory.BAGS_BACKPACKS to when {
+                    lower.contains("backpack") -> "Backpack"
+                    lower.contains("rucksack") -> "Rucksack"
+                    else -> "Bag"
+                }
+
             lower.contains("notebook") || lower.contains("book") || lower.contains("folder") || lower.contains("notes") || lower.contains("journal") ->
-                Triple(ItemCategory.BOOKS_NOTEBOOKS, "Notebook", "A4 ruled notebook")
+                ItemCategory.BOOKS_NOTEBOOKS to when {
+                    lower.contains("notebook") -> "Notebook"
+                    lower.contains("journal") -> "Journal"
+                    lower.contains("folder") -> "Folder"
+                    lower.contains("notes") -> "Notes"
+                    else -> "Book"
+                }
+
             lower.contains("watch") || lower.contains("glass") || lower.contains("spectacle") || lower.contains("eyewear") || lower.contains("sunglass") ->
-                Triple(
-                    ItemCategory.WATCHES_EYEWEAR,
-                    if (lower.contains("watch")) "Wristwatch" else "Eyewear",
-                    if (lower.contains("watch")) "Standard wrist size" else "Framed glasses",
-                )
+                ItemCategory.WATCHES_EYEWEAR to when {
+                    lower.contains("smartwatch") -> "Smartwatch"
+                    lower.contains("watch") -> "Watch"
+                    lower.contains("sunglass") -> "Sunglasses"
+                    lower.contains("spectacle") -> "Spectacles"
+                    else -> "Glasses"
+                }
+
             lower.contains("jacket") || lower.contains("hoodie") || lower.contains("shirt") ||
                 lower.contains("shoe") || lower.contains("cap") || lower.contains("sweater") ->
-                Triple(ItemCategory.CLOTHING_FOOTWEAR, "Apparel Item", "Personal clothing / footwear")
+                ItemCategory.CLOTHING_FOOTWEAR to when {
+                    lower.contains("hoodie") -> "Hoodie"
+                    lower.contains("jacket") -> "Jacket"
+                    lower.contains("sweater") -> "Sweater"
+                    lower.contains("shirt") -> "Shirt"
+                    lower.contains("shoe") -> "Shoes"
+                    else -> "Cap"
+                }
+
             lower.contains("helmet") || lower.contains("cycle") || lower.contains("bicycle") ->
-                Triple(
-                    ItemCategory.HELMETS_CYCLES,
-                    if (lower.contains("helmet")) "Helmet" else "Bicycle",
-                    if (lower.contains("helmet")) "Full/half-face helmet" else "Standard campus cycle",
-                )
+                ItemCategory.HELMETS_CYCLES to when {
+                    lower.contains("helmet") -> "Helmet"
+                    else -> "Cycle"
+                }
+
             else ->
-                Triple(ItemCategory.OTHER, "Lost Campus Item", "")
+                ItemCategory.OTHER to ""
         }
 
         val itemName = buildString {
-            if (detectedColor.isNotEmpty() && !baseName.lowercase().contains(detectedColor.lowercase())) {
-                append(detectedColor).append(" ")
-            }
-            if (category == ItemCategory.WALLETS_CASH && lower.contains("leather") && !baseName.contains("Leather")) {
-                append("Leather Wallet")
-            } else {
+            if (baseName.isNotEmpty()) {
+                if (detectedColor.isNotEmpty() && !baseName.lowercase().contains(detectedColor.lowercase())) {
+                    append(detectedColor).append(" ")
+                }
                 append(baseName)
             }
         }.trim()
 
-        // 3. Identifiable Trait extraction
+        // 3. Explicit shape/size/capacity ONLY (empty if user did not mention one!)
+        val explicitShapeSize = EXPLICIT_SIZE_CAPACITY_REGEX.findAll(cleanedText)
+            .map { match -> normalizeCapacity(match.value.trim()) }
+            .distinct()
+            .joinToString(", ")
+
+        // 4. Identifiable Trait extraction (only text explicitly stated by the user)
         val traits = mutableListOf<String>()
         Regex("""with (?:a |an )?([^,.]+?)(?: near| in| at| on| around|$)""", RegexOption.IGNORE_CASE)
-            .find(rawText)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 3 }
+            .find(cleanedText)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 3 }
             ?.let { traits.add(it.replaceFirstChar { c -> c.uppercase() }) }
 
         if (traits.isEmpty()) {
-            when {
-                lower.contains("torn corner") -> traits.add("Torn corner")
-                lower.contains("scratch") -> traits.add("Visible scratch")
-                lower.contains("dent") -> traits.add("Small dent")
-                lower.contains("sticker") -> traits.add("Has sticker")
-                lower.contains("crack") -> traits.add("Small crack")
-                lower.contains("leather") -> traits.add("Leather finish")
-                lower.contains("steel") -> traits.add("Brushed steel body")
-                lower.contains("casio") -> traits.add("Casio branding")
-                lower.contains("milton") -> traits.add("Milton branding")
-            }
+            Regex("""(bought for ₹\d+[^,.]*)""", RegexOption.IGNORE_CASE)
+                .find(cleanedText)?.value?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { traits.add(it.replaceFirstChar { c -> c.uppercase() }) }
         }
         val traitText = traits.joinToString(", ")
 
-        // 4. Location detection mapped to exact 14 SWVSM zones
+        // 5. Location detection mapped to exact 14 SWVSM zones
         val isUnknownLocation = lower.contains("anywhere") ||
             lower.contains("don't know") ||
             lower.contains("dont know") ||
@@ -433,43 +523,83 @@ object AiIntakeService {
         }
         val knowsArea = matchedZone != null
 
-        // 5. Missing fields nudge (max 2)
+        // 5b. Exact sub-location extraction (room, floor, lab, bench, cabin, landmark)
+        val subLocationMatch = if (knowsArea) {
+            Regex(
+                """\b(\d+(?:st|nd|rd|th)\s+floor(?:\s+[a-z0-9&-]+){0,3}|(?:outside|near|inside|behind)\s+(?:the\s+)?(?:hod\s+cabin|principal(?:'s)?\s+office|reading\s+hall|cad\s+lab|lab\s*\d*|room\s*\d+[a-z]?|bench\s*\d+|table\s*\d+|counter\s*\d*|stairs|staircase|lift|elevator|washroom|parking|gate|notice\s+board)|cad\s+lab|computer\s+lab|lab\s*\d+[a-z]?|room\s*\d+[a-z]?|class(?:room)?\s*\d+[a-z]?|bench\s*\d+|desk\s*\d+|table\s*\d+|hod\s+cabin|auditorium|seminar\s+hall|reading\s+hall|counter\s*\d*)\b""",
+                RegexOption.IGNORE_CASE,
+            ).find(cleanedText)?.value?.trim().orEmpty().replaceFirstChar { it.uppercase() }
+        } else {
+            ""
+        }
+
+        // 6. Missing fields nudge (max 2)
         val missing = mutableListOf<String>()
         if (detectedColor.isEmpty()) missing.add("Primary Color")
-        if (!knowsArea && !isUnknownLocation) missing.add("Location")
+        if (explicitShapeSize.isEmpty()) missing.add("Shape / Size")
+        if (!knowsArea && !isUnknownLocation && missing.size < 2) missing.add("Location")
         if (traitText.isEmpty() && missing.size < 2) missing.add("Identifiable Trait")
 
         val filledKeys = mutableSetOf<String>()
-        filledKeys.add("itemName")
+        if (itemName.isNotEmpty()) filledKeys.add("itemName")
         filledKeys.add("category")
         if (detectedColor.isNotEmpty()) filledKeys.add("primaryColor")
-        if (defaultShape.isNotEmpty()) filledKeys.add("shapeSize")
+        if (explicitShapeSize.isNotEmpty()) filledKeys.add("shapeSize")
         if (traitText.isNotEmpty()) filledKeys.add("identifiableTrait")
+        if (subLocationMatch.isNotEmpty()) filledKeys.add("exactSubLocation")
         filledKeys.add("location")
 
         return AiIntakeResult(
             itemName = itemName,
             category = category,
             primaryColor = detectedColor,
-            shapeSize = defaultShape,
+            shapeSize = explicitShapeSize,
             identifiableTrait = traitText,
             knowsArea = knowsArea,
             campusZone = matchedZone,
+            exactSubLocation = subLocationMatch,
             radiusMeters = if (knowsArea) 150 else 200,
-            followUpMessage = buildCalmingFollowUp(missing, knowsArea, matchedZone),
+            followUpMessage = buildCalmingFollowUp(missing, knowsArea, matchedZone, subLocationMatch),
             missingFields = missing,
             filledFieldKeys = filledKeys,
             source = ExtractionSource.LOCAL_FALLBACK,
         )
     }
 
+    private fun gentlyFixVoiceTypos(text: String): String {
+        return text
+            .replace(
+                Regex("""\bi\s+both\s+for\s+(\d+)\s*(?:rupees|rs\.?|inr)\b""", RegexOption.IGNORE_CASE),
+                "Bought for ₹$1",
+            )
+            .replace(
+                Regex("""\bboth\s+for\s+(\d+)\s*(?:rupees|rs\.?|inr)\b""", RegexOption.IGNORE_CASE),
+                "bought for ₹$1",
+            )
+    }
+
+    private fun normalizeCapacity(raw: String): String {
+        val lower = raw.lowercase().replace(Regex("\\s+"), " ").trim()
+        return when {
+            lower.startsWith("half ") && lower.contains("lit") -> "500ml"
+            lower.startsWith("quarter ") && lower.contains("lit") -> "250ml"
+            else -> raw.replace(Regex("\\s*(litres|liters|litre|liter)\\b", RegexOption.IGNORE_CASE), "L")
+                .replace(Regex("\\s*ml\\b", RegexOption.IGNORE_CASE), "ml")
+        }
+    }
+
     private fun buildCalmingFollowUp(
         missingFields: List<String>,
         knowsArea: Boolean,
         zone: String?,
+        subLocation: String = "",
     ): String {
         val locationAck = if (knowsArea && zone != null) {
-            "I set the radar near $zone."
+            if (subLocation.isNotBlank()) {
+                "I set the radar near $zone • $subLocation."
+            } else {
+                "I set the radar near $zone."
+            }
         } else {
             "I switched this to a Campus-Wide Alert so everyone on campus helps look."
         }
@@ -478,6 +608,6 @@ object AiIntakeService {
             1 -> " Please double-check ${missingFields[0]}."
             else -> " Please double-check ${missingFields[0]} and ${missingFields[1]}."
         }
-        return "Got it — take a breath, I've filled in the details below. $locationAck$missingNudge To keep your item safe from false claims, please add one private 'Hidden Verification Detail' before dispatching the alert."
+        return "Got it — take a breath, I've filled in only the details you mentioned. $locationAck$missingNudge Add one private 'Hidden Verification Detail' before dispatching the alert."
     }
 }

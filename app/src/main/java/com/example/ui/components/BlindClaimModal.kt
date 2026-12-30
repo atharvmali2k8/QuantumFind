@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
@@ -79,6 +80,7 @@ fun BlindClaimModal(
     onHandoffChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
+    onMarkResolvedClick: () -> Unit = {},
 ) {
     val item = state.targetItem ?: return
 
@@ -233,6 +235,30 @@ fun BlindClaimModal(
                             }
                         }
 
+                        OutlinedButton(
+                            onClick = onMarkResolvedClick,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("claim_modal_resolve_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, QfAiTeal),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Handshake,
+                                contentDescription = null,
+                                tint = QfAiTeal,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = "Mark as Found & Handed Over",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = QfAiTeal,
+                                maxLines = 1,
+                            )
+                        }
+
                         Button(
                             onClick = onDismiss,
                             modifier = Modifier
@@ -281,7 +307,12 @@ fun BlindClaimModal(
                                         ),
                                     )
                                     Text(
-                                        text = formatAlertScope(item.isCampusWide, item.campusZone, item.radiusMeters),
+                                        text = formatAlertScope(
+                                            isCampusWide = item.isCampusWide,
+                                            campusZone = item.campusZone,
+                                            radiusMeters = item.radiusMeters,
+                                            exactSubLocation = item.exactSubLocation,
+                                        ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = QfElectricAmber,
                                     )

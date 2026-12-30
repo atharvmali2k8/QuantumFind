@@ -83,6 +83,7 @@ import com.example.model.CampusZones
 import com.example.model.ColorOption
 import com.example.model.ItemCategory
 import com.example.model.determineUrgency
+import com.example.model.formatZoneWithSubLocation
 import com.example.ui.ReportFormState
 import com.example.ui.components.AiAutoFilledTag
 import com.example.ui.components.AiIntakeCard
@@ -125,6 +126,7 @@ fun ReportLostScreen(
     onHiddenDetailChange: (String) -> Unit,
     onKnowsAreaChange: (Boolean) -> Unit,
     onZoneChange: (String) -> Unit,
+    onExactSubLocationChange: (String) -> Unit,
     onRadiusChange: (Int) -> Unit,
     onSubmit: () -> Unit,
     onBackToFeed: () -> Unit,
@@ -206,6 +208,7 @@ fun ReportLostScreen(
                 errorMessage = state.aiErrorMessage,
                 onPromptChange = onAiPromptChange,
                 onAutoFillClick = { onRunAiIntake(null) },
+                onVoiceResult = { spoken -> onRunAiIntake(spoken) },
                 modifier = Modifier.widthIn(max = 600.dp),
             )
         }
@@ -459,6 +462,21 @@ fun ReportLostScreen(
                             }
                         }
 
+                        // Exact Sub-Location input directly below Campus Zone selector
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FieldLabel(
+                                text = stringResource(R.string.label_exact_sub_location),
+                                isAutoFilled = "exactSubLocation" in state.highlightedFields,
+                            )
+                            BrutalistTextField(
+                                value = state.exactSubLocation,
+                                onValueChange = onExactSubLocationChange,
+                                placeholder = stringResource(R.string.hint_exact_sub_location),
+                                testTag = "report_sub_location_input",
+                                highlighted = "exactSubLocation" in state.highlightedFields,
+                            )
+                        }
+
                         // Radius Slider + Radar Preview
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -510,10 +528,10 @@ fun ReportLostScreen(
                                         modifier = Modifier.testTag("radius_slider"),
                                     )
                                     Text(
-                                        text = "Within ${state.radiusMeters}m of ${state.selectedZone}",
+                                        text = "Within ${state.radiusMeters}m of ${formatZoneWithSubLocation(state.selectedZone, state.exactSubLocation)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = QfZincTextTertiary,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }

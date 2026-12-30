@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiIntakeService
@@ -9,6 +10,7 @@ import com.example.data.CampusAlertEntity
 import com.example.data.LostItemEntity
 import com.example.data.QuantumFindDatabase
 import com.example.data.QuantumFindRepository
+import com.example.data.ResolvedLogEntity
 import com.example.model.AlertTab
 import com.example.model.AlertType
 import com.example.model.CampusZones
@@ -16,6 +18,7 @@ import com.example.model.ClaimStatus
 import com.example.model.FeedFilter
 import com.example.model.ItemCategory
 import com.example.model.UrgencyLevel
+import com.example.util.ImageCompressionUtil
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -34,6 +37,7 @@ enum class AppDestination {
     FEED,
     REPORT,
     ALERTS,
+    PROFILE,
 }
 
 data class ReportFormState(
@@ -45,6 +49,7 @@ data class ReportFormState(
     val hiddenVerificationDetail: String = "",
     val knowsArea: Boolean = true,
     val selectedZone: String = CampusZones.zones.first(),
+    val exactSubLocation: String = "",
     val radiusMeters: Int = 200,
     val errorMessage: String? = null,
     val isSubmitting: Boolean = false,
@@ -68,6 +73,39 @@ data class ClaimModalState(
     val isViewOnlyStatus: Boolean = false,
 )
 
+data class ResolveModalState(
+    val targetItem: LostItemEntity? = null,
+    val finderName: String = "",
+    val finderId: String = "",
+    val errorMessage: String? = null,
+    val isResolving: Boolean = false,
+)
+
+data class ProfileFormState(
+    val fullName: String = "",
+    val dobIso: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val role: String = CampusZones.userRoles.first(),
+    val institution: String = CampusZones.institutions.first(),
+    val avatarUrl: String? = null,
+    val localAvatarPath: String? = null,
+    val avatarSizeKb: Int? = null,
+    val isCompressingAvatar: Boolean = false,
+    val isSaving: Boolean = false,
+    val isSyncing: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    // Supabase Auth fields
+    val isCloudConfigured: Boolean = false,
+    val authUserId: String? = null,
+    val authEmail: String? = null,
+    val authPasswordInput: String = "",
+    val authEmailInput: String = "",
+    val isAuthLoading: Boolean = false,
+    val isSignUpMode: Boolean = false,
+)
+
 data class QuantumFindUiState(
     val currentTab: AppDestination = AppDestination.FEED,
     val searchQuery: String = "",
@@ -77,6 +115,9 @@ data class QuantumFindUiState(
     val filteredItems: List<LostItemEntity> = emptyList(),
     val allAlerts: List<CampusAlertEntity> = emptyList(),
     val filteredAlerts: List<CampusAlertEntity> = emptyList(),
+    val resolvedLogs: List<ResolvedLogEntity> = emptyList(),
+    val currentUserId: String? = null,
+    val currentUserDisplayName: String = "",
     val unreadAlertCount: Int = 0,
     val highPriorityCount: Int = 0,
     val campusWideCount: Int = 0,
@@ -86,7 +127,8 @@ data class QuantumFindUiState(
 
 class QuantumFindViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: QuantumFindRepository = QuantumFindRepository(
-        QuantumFindDatabase.getInstance(application).quantumFindDao()
+        dao = QuantumFindDatabase.getInstance(application).quantumFindDao(),
+        appContext = application.applicationContext,
     )
 
     private val _currentTab = MutableStateFlow(AppDestination.FEED)
@@ -100,14 +142,57 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
     private val _claimModal = MutableStateFlow(ClaimModalState())
     val claimModal: StateFlow<ClaimModalState> = _claimModal.asStateFlow()
 
+    private val _resolveModal = MutableStateFlow(ResolveModalState())
+    val resolveModal: StateFlow<ResolveModalState> = _resolveModal.asStateFlow()
+
+    private val _profileForm = MutableStateFlow(
+        ProfileFormState(
+            isCloudConfigured = repository.isCloudConfigured,
+            authUserId = repository.currentAuthUserId(),
+            authEmail = repository.currentAuthEmail(),
+            authEmailInput = repository.currentAuthEmail().orEmpty(),
+        )
+    )
+    val profileForm: StateFlow<ProfileFormState> = _profileForm.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
     private var highlightFadeJob: Job? = null
+    private var hasHydratedProfile = false
+
+    init {
+        viewModelScope.launch {
+            repository.activeProfile.collect { cached ->
+                if (cached != null && !hasHydratedProfile) {
+                    hasHydratedProfile = true
+                    _profileForm.update { current ->
+                        current.copy(
+                            fullName = cached.fullName,
+                            dobIso = cached.dobIso.orEmpty(),
+                            email = cached.email.ifBlank { current.authEmail.orEmpty() },
+                            phone = cached.phone,
+                            role = cached.role.ifBlank { CampusZones.userRoles.first() },
+                            institution = cached.institution.ifBlank { CampusZones.institutions.first() },
+                            avatarUrl = cached.avatarUrl,
+                            localAvatarPath = cached.localAvatarPath,
+                            avatarSizeKb = cached.avatarSizeKb,
+                            authEmailInput = current.authEmailInput.ifBlank { cached.email },
+                        )
+                    }
+                }
+            }
+        }
+        if (repository.isCloudConfigured) {
+            refreshCloudSync(silent = true)
+        }
+    }
 
     val uiState: StateFlow<QuantumFindUiState> = combine(
         repository.lostItems,
         repository.alerts,
+        repository.resolvedLogs,
+        repository.activeProfile,
         _currentTab,
         _searchQuery,
         _selectedFilter,
@@ -117,11 +202,13 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
         val items = values[0] as List<LostItemEntity>
         @Suppress("UNCHECKED_CAST")
         val alerts = values[1] as List<CampusAlertEntity>
-        val tab = values[2] as AppDestination
-        val query = values[3] as String
-        val filter = values[4] as FeedFilter
-        val alertTab = values[5] as AlertTab
-        val loaded = true
+        @Suppress("UNCHECKED_CAST")
+        val logs = values[2] as List<ResolvedLogEntity>
+        val profile = values[3] as com.example.data.UserProfileEntity?
+        val tab = values[4] as AppDestination
+        val query = values[5] as String
+        val filter = values[6] as FeedFilter
+        val alertTab = values[7] as AlertTab
 
         val filteredItems = items.filter { item ->
             val matchesFilter = when (filter) {
@@ -155,6 +242,7 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
                 item.shapeSize.lowercase().contains(trimmed) ||
                 item.categoryEnum.displayName.lowercase().contains(trimmed) ||
                 (item.campusZone?.lowercase()?.contains(trimmed) == true) ||
+                (item.exactSubLocation?.lowercase()?.contains(trimmed) == true) ||
                 (item.isCampusWide && "campus".contains(trimmed))
 
             matchesFilter && matchesQuery
@@ -168,6 +256,12 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        val firstName = profile?.fullName
+            ?.trim()
+            ?.substringBefore(" ")
+            ?.takeIf { it.isNotBlank() }
+            .orEmpty()
+
         QuantumFindUiState(
             currentTab = tab,
             searchQuery = query,
@@ -177,11 +271,14 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
             filteredItems = filteredItems,
             allAlerts = alerts,
             filteredAlerts = filteredAlerts,
+            resolvedLogs = logs,
+            currentUserId = repository.currentAuthUserId(),
+            currentUserDisplayName = firstName,
             unreadAlertCount = alerts.count { !it.isRead },
             highPriorityCount = items.count { it.urgencyEnum == UrgencyLevel.HIGH },
             campusWideCount = items.count { it.isCampusWide },
             pendingReviewCount = items.count { it.claimStatusEnum == ClaimStatus.PENDING_REVIEW },
-            isLoading = !loaded,
+            isLoading = false,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -241,6 +338,7 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
                     identifiableTrait = result.identifiableTrait,
                     knowsArea = result.knowsArea,
                     selectedZone = result.campusZone ?: current.selectedZone,
+                    exactSubLocation = if (result.exactSubLocation.isNotBlank()) result.exactSubLocation else current.exactSubLocation,
                     radiusMeters = result.radiusMeters,
                     isAnalyzingAi = false,
                     aiFollowUpMessage = result.followUpMessage,
@@ -292,6 +390,10 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
         it.copy(selectedZone = value, highlightedFields = it.highlightedFields - "location")
     }
 
+    fun updateExactSubLocation(value: String) = _reportForm.update {
+        it.copy(exactSubLocation = value, errorMessage = null, highlightedFields = it.highlightedFields - "exactSubLocation")
+    }
+
     fun updateRadiusMeters(value: Int) = _reportForm.update {
         it.copy(radiusMeters = value.coerceIn(50, 500))
     }
@@ -322,6 +424,7 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
                 hiddenVerificationDetail = state.hiddenVerificationDetail,
                 isCampusWide = !state.knowsArea,
                 campusZone = if (state.knowsArea) state.selectedZone else null,
+                exactSubLocation = if (state.knowsArea) state.exactSubLocation else null,
                 radiusMeters = if (state.knowsArea) state.radiusMeters else null,
             )
             highlightFadeJob?.cancel()
@@ -384,6 +487,294 @@ class QuantumFindViewModel(application: Application) : AndroidViewModel(applicat
                     isSubmitting = false,
                     submittedSuccessfully = true,
                 )
+            }
+        }
+    }
+
+    // --- Auto-Purge Resolution Workflow ---
+
+    fun openResolveModal(item: LostItemEntity) {
+        _claimModal.value = ClaimModalState()
+        _resolveModal.value = ResolveModalState(
+            targetItem = item,
+            finderName = "",
+            finderId = "",
+        )
+    }
+
+    fun closeResolveModal() {
+        _resolveModal.value = ResolveModalState()
+    }
+
+    fun updateResolveFinderName(value: String) {
+        _resolveModal.update { it.copy(finderName = value, errorMessage = null) }
+    }
+
+    fun updateResolveFinderId(value: String) {
+        _resolveModal.update { it.copy(finderId = value, errorMessage = null) }
+    }
+
+    fun confirmResolveAndPurge() {
+        val modal = _resolveModal.value
+        val target = modal.targetItem ?: return
+        if (modal.finderName.trim().length < 2) {
+            _resolveModal.update {
+                it.copy(errorMessage = "Enter the finder's name (at least 2 characters).")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _resolveModal.update { it.copy(isResolving = true, errorMessage = null) }
+            val result = repository.resolveAndPurgeItem(
+                item = target,
+                finderName = modal.finderName,
+                finderId = modal.finderId.takeIf { it.isNotBlank() },
+            )
+            result.onSuccess { message ->
+                _resolveModal.value = ResolveModalState()
+                _toastEvents.tryEmit(message)
+            }.onFailure { err ->
+                _resolveModal.update {
+                    it.copy(
+                        isResolving = false,
+                        errorMessage = err.message ?: "Could not complete handover right now.",
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Profile, Photo Picker Compression & Supabase Auth ---
+
+    fun updateProfileFullName(value: String) = _profileForm.update {
+        it.copy(fullName = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateProfileDobIso(isoDate: String) = _profileForm.update {
+        it.copy(dobIso = isoDate, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateProfileEmail(value: String) = _profileForm.update {
+        it.copy(email = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateProfilePhone(value: String) = _profileForm.update {
+        it.copy(phone = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateProfileRole(value: String) = _profileForm.update {
+        it.copy(role = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateProfileInstitution(value: String) = _profileForm.update {
+        it.copy(institution = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateAuthEmailInput(value: String) = _profileForm.update {
+        it.copy(authEmailInput = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun updateAuthPasswordInput(value: String) = _profileForm.update {
+        it.copy(authPasswordInput = value, errorMessage = null, statusMessage = null)
+    }
+
+    fun toggleAuthMode() = _profileForm.update {
+        it.copy(isSignUpMode = !it.isSignUpMode, errorMessage = null, statusMessage = null)
+    }
+
+    fun onAvatarPicked(uri: Uri) {
+        viewModelScope.launch {
+            _profileForm.update { it.copy(isCompressingAvatar = true, errorMessage = null, statusMessage = null) }
+            runCatching {
+                val compressed = ImageCompressionUtil.compressAvatarToUnder100Kb(getApplication(), uri)
+                val kb = ((compressed.size + 512) / 1024).coerceAtLeast(1)
+                val uploadResult = repository.saveAndUploadAvatar(compressed).getOrThrow()
+                kb to uploadResult
+            }.onSuccess { (kb, paths) ->
+                val (localPath, remoteUrl) = paths
+                val message = if (remoteUrl != null) {
+                    "Avatar compressed to ${kb} KB and uploaded to Supabase."
+                } else {
+                    "Avatar compressed to ${kb} KB locally (sign in to upload to Supabase)."
+                }
+                _profileForm.update { current ->
+                    current.copy(
+                        localAvatarPath = localPath,
+                        avatarUrl = remoteUrl ?: current.avatarUrl,
+                        avatarSizeKb = kb,
+                        isCompressingAvatar = false,
+                        statusMessage = message,
+                    )
+                }
+                _toastEvents.tryEmit(message)
+            }.onFailure { err ->
+                val exactError = err.message?.takeIf { it.isNotBlank() }
+                    ?: "Avatar upload failed (${err::class.simpleName})."
+                _profileForm.update {
+                    it.copy(
+                        isCompressingAvatar = false,
+                        errorMessage = exactError,
+                    )
+                }
+                _toastEvents.tryEmit(exactError)
+            }
+        }
+    }
+
+    fun saveProfile() {
+        val form = _profileForm.value
+        val error = when {
+            form.fullName.trim().length < 2 -> "Enter your full name."
+            form.email.trim().isEmpty() || !form.email.contains("@") -> "Enter a valid email address."
+            else -> null
+        }
+        if (error != null) {
+            _profileForm.update { it.copy(errorMessage = error, statusMessage = null) }
+            return
+        }
+
+        viewModelScope.launch {
+            _profileForm.update { it.copy(isSaving = true, errorMessage = null, statusMessage = null) }
+            val result = repository.saveProfile(
+                fullName = form.fullName,
+                dobIso = form.dobIso.takeIf { it.isNotBlank() },
+                email = form.email,
+                phone = form.phone,
+                institution = form.institution,
+                role = form.role,
+                avatarUrl = form.avatarUrl,
+                localAvatarPath = form.localAvatarPath,
+                avatarSizeKb = form.avatarSizeKb,
+            )
+            result.onSuccess {
+                hasHydratedProfile = true
+                val synced = repository.isCloudConfigured && repository.currentAuthUserId() != null
+                _profileForm.update {
+                    it.copy(
+                        isSaving = false,
+                        statusMessage = if (synced) "Profile saved and synced to Supabase." else "Profile saved locally.",
+                    )
+                }
+                _toastEvents.tryEmit(if (synced) "Profile synced to Supabase." else "Profile saved on device.")
+            }.onFailure { err ->
+                _profileForm.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = "Saved locally; cloud sync error: ${err.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitEmailAuth() {
+        val form = _profileForm.value
+        val email = form.authEmailInput.trim()
+        val password = form.authPasswordInput
+        if (!email.contains("@") || password.length < 6) {
+            _profileForm.update {
+                it.copy(errorMessage = "Enter a valid email and password (at least 6 characters).")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _profileForm.update { it.copy(isAuthLoading = true, errorMessage = null, statusMessage = null) }
+            val result = if (form.isSignUpMode) {
+                repository.signUpWithEmail(email, password)
+            } else {
+                repository.signInWithEmail(email, password)
+            }
+            result.onSuccess { idOrToken ->
+                if (idOrToken == "CONFIRM_EMAIL") {
+                    _profileForm.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            statusMessage = "Account created — check your email to confirm, then sign in.",
+                        )
+                    }
+                } else {
+                    hasHydratedProfile = false
+                    _profileForm.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            authUserId = repository.currentAuthUserId(),
+                            authEmail = repository.currentAuthEmail() ?: email,
+                            email = it.email.ifBlank { email },
+                            authPasswordInput = "",
+                            statusMessage = "Signed in and synced with Supabase.",
+                        )
+                    }
+                    _toastEvents.tryEmit("Signed in to QuantumFind Cloud.")
+                }
+            }.onFailure { err ->
+                _profileForm.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        errorMessage = err.message ?: "Authentication failed.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendMagicLink() {
+        val email = _profileForm.value.authEmailInput.trim()
+        if (!email.contains("@")) {
+            _profileForm.update { it.copy(errorMessage = "Enter your email address to receive a magic link.") }
+            return
+        }
+        viewModelScope.launch {
+            _profileForm.update { it.copy(isAuthLoading = true, errorMessage = null, statusMessage = null) }
+            repository.sendMagicLink(email).onSuccess {
+                _profileForm.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        statusMessage = "Magic link sent to $email. Check your inbox.",
+                    )
+                }
+            }.onFailure { err ->
+                _profileForm.update {
+                    it.copy(
+                        isAuthLoading = false,
+                        errorMessage = err.message ?: "Could not send magic link.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            repository.signOut()
+            _profileForm.update {
+                it.copy(
+                    authUserId = null,
+                    authEmail = null,
+                    authPasswordInput = "",
+                    statusMessage = "Signed out.",
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    fun refreshCloudSync(silent: Boolean = false) {
+        viewModelScope.launch {
+            _profileForm.update { it.copy(isSyncing = true) }
+            val result = repository.syncFromCloud()
+            _profileForm.update {
+                it.copy(
+                    isSyncing = false,
+                    authUserId = repository.currentAuthUserId(),
+                    authEmail = repository.currentAuthEmail(),
+                    statusMessage = if (silent || result.isError) it.statusMessage else result.message,
+                    errorMessage = if (silent || !result.isError) it.errorMessage else result.message,
+                )
+            }
+            if (!silent) {
+                _toastEvents.tryEmit(result.message)
             }
         }
     }

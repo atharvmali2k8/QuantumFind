@@ -97,6 +97,7 @@ fun Modifier.neoShadow(
 @Composable
 fun QuantumFindTopHeader(
     modifier: Modifier = Modifier,
+    displayName: String = "",
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -186,7 +187,11 @@ fun QuantumFindTopHeader(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = stringResource(R.string.verified_member_badge),
+                            text = if (displayName.isNotBlank()) {
+                                "${displayName.trim()} • SWVSM"
+                            } else {
+                                stringResource(R.string.verified_member_badge)
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.1.sp,

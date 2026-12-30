@@ -27,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,9 +65,10 @@ import com.example.ui.AppDestination
 import com.example.ui.QuantumFindViewModel
 import com.example.ui.components.BlindClaimModal
 import com.example.ui.components.QuantumFindTopHeader
-import com.example.ui.components.configureOsmdroid
+import com.example.ui.components.ResolveItemDialog
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.FeedScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReportLostScreen
 import com.example.ui.theme.QfAiTeal
 import com.example.ui.theme.QfAiTealBorder
@@ -82,8 +86,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Configure Firebase App Check with launch intent before UI, ViewModels, or AI calls
         configureAppCheck(this, intent)
-        // Configure osmdroid user agent and app-private tile cache before creating any MapView
-        configureOsmdroid(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 AndroidColor.TRANSPARENT,
@@ -112,6 +114,8 @@ fun QuantumFindApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val reportForm by viewModel.reportForm.collectAsStateWithLifecycle()
     val claimModal by viewModel.claimModal.collectAsStateWithLifecycle()
+    val resolveModal by viewModel.resolveModal.collectAsStateWithLifecycle()
+    val profileForm by viewModel.profileForm.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -127,7 +131,7 @@ fun QuantumFindApp(
         containerColor = QfBackgroundZinc,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            QuantumFindTopHeader()
+            QuantumFindTopHeader(displayName = uiState.currentUserDisplayName)
         },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
@@ -183,6 +187,7 @@ fun QuantumFindApp(
                     onFilterSelect = viewModel::selectFilter,
                     onFoundThisClick = viewModel::openClaimModal,
                     onReportLostClick = { viewModel.selectTab(AppDestination.REPORT) },
+                    onMarkResolvedClick = viewModel::openResolveModal,
                 )
 
                 AppDestination.REPORT -> ReportLostScreen(
@@ -197,6 +202,7 @@ fun QuantumFindApp(
                     onHiddenDetailChange = viewModel::updateHiddenDetail,
                     onKnowsAreaChange = viewModel::updateKnowsArea,
                     onZoneChange = viewModel::updateSelectedZone,
+                    onExactSubLocationChange = viewModel::updateExactSubLocation,
                     onRadiusChange = viewModel::updateRadiusMeters,
                     onSubmit = viewModel::submitReport,
                     onBackToFeed = { viewModel.selectTab(AppDestination.FEED) },
@@ -209,17 +215,50 @@ fun QuantumFindApp(
                     onAlertClick = { alert -> viewModel.markAlertRead(alert.id) },
                     onBackToFeed = { viewModel.selectTab(AppDestination.FEED) },
                 )
+
+                AppDestination.PROFILE -> ProfileScreen(
+                    state = profileForm,
+                    resolvedLogs = uiState.resolvedLogs,
+                    onAvatarPicked = viewModel::onAvatarPicked,
+                    onFullNameChange = viewModel::updateProfileFullName,
+                    onDobSelected = viewModel::updateProfileDobIso,
+                    onEmailChange = viewModel::updateProfileEmail,
+                    onPhoneChange = viewModel::updateProfilePhone,
+                    onRoleChange = viewModel::updateProfileRole,
+                    onInstitutionChange = viewModel::updateProfileInstitution,
+                    onSaveProfile = viewModel::saveProfile,
+                    onAuthEmailChange = viewModel::updateAuthEmailInput,
+                    onAuthPasswordChange = viewModel::updateAuthPasswordInput,
+                    onToggleAuthMode = viewModel::toggleAuthMode,
+                    onSubmitEmailAuth = viewModel::submitEmailAuth,
+                    onSendMagicLink = viewModel::sendMagicLink,
+                    onSignOut = viewModel::signOut,
+                    onRefreshSync = { viewModel.refreshCloudSync(silent = false) },
+                    onBackToFeed = { viewModel.selectTab(AppDestination.FEED) },
+                )
             }
         }
     }
 
     if (claimModal.targetItem != null) {
+        val target = claimModal.targetItem!!
         BlindClaimModal(
             state = claimModal,
             onNoteChange = viewModel::updateClaimNote,
             onHandoffChange = viewModel::updateClaimHandoff,
             onSubmit = viewModel::submitClaim,
             onDismiss = viewModel::closeClaimModal,
+            onMarkResolvedClick = { viewModel.openResolveModal(target) },
+        )
+    }
+
+    if (resolveModal.targetItem != null) {
+        ResolveItemDialog(
+            state = resolveModal,
+            onFinderNameChange = viewModel::updateResolveFinderName,
+            onFinderIdChange = viewModel::updateResolveFinderId,
+            onConfirm = viewModel::confirmResolveAndPurge,
+            onDismiss = viewModel::closeResolveModal,
         )
     }
 }
@@ -230,6 +269,14 @@ private fun QuantumFindBottomBar(
     unreadAlerts: Int,
     onSelectTab: (AppDestination) -> Unit,
 ) {
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = QfAiTeal,
+        selectedTextColor = QfObsidian,
+        indicatorColor = QfAiTealSoft,
+        unselectedIconColor = QfZincTextSecondary,
+        unselectedTextColor = QfZincTextSecondary,
+    )
+
     Surface(
         color = QfSurfaceWhite,
         modifier = Modifier.fillMaxWidth(),
@@ -267,15 +314,11 @@ private fun QuantumFindBottomBar(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (currentTab == AppDestination.FEED) FontWeight.Bold else FontWeight.Medium,
                             ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = QfAiTeal,
-                        selectedTextColor = QfObsidian,
-                        indicatorColor = QfAiTealSoft,
-                        unselectedIconColor = QfZincTextSecondary,
-                        unselectedTextColor = QfZincTextSecondary,
-                    ),
+                    colors = itemColors,
                 )
 
                 NavigationBarItem(
@@ -298,15 +341,11 @@ private fun QuantumFindBottomBar(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (currentTab == AppDestination.REPORT) FontWeight.Bold else FontWeight.Medium,
                             ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = QfAiTeal,
-                        selectedTextColor = QfObsidian,
-                        indicatorColor = QfAiTealSoft,
-                        unselectedIconColor = QfZincTextSecondary,
-                        unselectedTextColor = QfZincTextSecondary,
-                    ),
+                    colors = itemColors,
                 )
 
                 NavigationBarItem(
@@ -345,15 +384,38 @@ private fun QuantumFindBottomBar(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (currentTab == AppDestination.ALERTS) FontWeight.Bold else FontWeight.Medium,
                             ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = QfAiTeal,
-                        selectedTextColor = QfObsidian,
-                        indicatorColor = QfAiTealSoft,
-                        unselectedIconColor = QfZincTextSecondary,
-                        unselectedTextColor = QfZincTextSecondary,
-                    ),
+                    colors = itemColors,
+                )
+
+                NavigationBarItem(
+                    selected = currentTab == AppDestination.PROFILE,
+                    onClick = { onSelectTab(AppDestination.PROFILE) },
+                    modifier = Modifier.testTag("nav_profile"),
+                    icon = {
+                        Icon(
+                            imageVector = if (currentTab == AppDestination.PROFILE) {
+                                Icons.Filled.Person
+                            } else {
+                                Icons.Outlined.Person
+                            },
+                            contentDescription = stringResource(R.string.nav_profile),
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.nav_profile),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (currentTab == AppDestination.PROFILE) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = itemColors,
                 )
             }
         }

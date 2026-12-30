@@ -1,12 +1,27 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
+
+val localProps = Properties().apply {
+  val propsFile = rootProject.file("local.properties")
+  if (propsFile.exists()) {
+    propsFile.inputStream().use { load(it) }
+  }
+}
+
+fun escapeBuildConfigString(value: String): String =
+  value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val supabaseUrl = localProps.getProperty("SUPABASE_URL", "").trim()
+val supabaseAnonKey = localProps.getProperty("SUPABASE_ANON_KEY", "").trim()
 
 android {
   namespace = "com.example"
@@ -16,8 +31,11 @@ android {
     applicationId = "com.aistudio.quantumfind.swvsmk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.5"
+    versionCode = 3
+    versionName = "2.0"
+
+    buildConfigField("String", "SUPABASE_URL", "\"${escapeBuildConfigString(supabaseUrl)}\"")
+    buildConfigField("String", "SUPABASE_ANON_KEY", "\"${escapeBuildConfigString(supabaseAnonKey)}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -85,6 +103,12 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
+  implementation(platform(libs.supabase.bom))
+  implementation(libs.supabase.postgrest)
+  implementation(libs.supabase.auth)
+  implementation(libs.supabase.storage)
+  implementation(libs.ktor.client.android)
+  implementation(libs.kotlinx.serialization.json)
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   // implementation(libs.androidx.camera.camera2)
@@ -124,7 +148,6 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.osmdroid.android)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

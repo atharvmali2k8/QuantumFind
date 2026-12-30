@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Public
@@ -95,6 +96,7 @@ fun FeedScreen(
     onFilterSelect: (FeedFilter) -> Unit,
     onFoundThisClick: (LostItemEntity) -> Unit,
     onReportLostClick: () -> Unit,
+    onMarkResolvedClick: (LostItemEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -105,7 +107,7 @@ fun FeedScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Interactive SWVSM Live Campus Map (OpenStreetMap / osmdroid)
+        // Interactive SWVSM Live Campus Map (Leaflet.js / WebView)
         item {
             SwvsmCampusMap(
                 items = state.allItems,
@@ -252,9 +254,12 @@ fun FeedScreen(
                 }
             } else {
                 items(state.filteredItems, key = { it.id }) { item ->
+                    val canResolve = item.ownerId == null || item.ownerId == state.currentUserId
                     LostItemCard(
                         item = item,
+                        canResolve = canResolve,
                         onFoundThisClick = { onFoundThisClick(item) },
+                        onMarkResolvedClick = { onMarkResolvedClick(item) },
                         modifier = Modifier.widthIn(max = 600.dp),
                     )
                 }
@@ -268,9 +273,16 @@ fun LostItemCard(
     item: LostItemEntity,
     onFoundThisClick: () -> Unit,
     modifier: Modifier = Modifier,
+    canResolve: Boolean = false,
+    onMarkResolvedClick: () -> Unit = {},
 ) {
     val isPending = item.claimStatusEnum == ClaimStatus.PENDING_REVIEW
-    val scopeLabel = formatAlertScope(item.isCampusWide, item.campusZone, item.radiusMeters)
+    val scopeLabel = formatAlertScope(
+        isCampusWide = item.isCampusWide,
+        campusZone = item.campusZone,
+        radiusMeters = item.radiusMeters,
+        exactSubLocation = item.exactSubLocation,
+    )
 
     Surface(
         modifier = modifier
@@ -515,6 +527,34 @@ fun LostItemCard(
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                         maxLines = 1,
+                    )
+                }
+            }
+
+            if (canResolve) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onMarkResolvedClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .testTag("resolve_button_${item.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, QfAiTealBorder),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Handshake,
+                        contentDescription = null,
+                        tint = QfAiTeal,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Mark as Found & Handed Over",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        color = QfAiTeal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

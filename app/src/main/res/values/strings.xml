@@ -2,11 +2,12 @@
     <string name="app_name">QuantumFind</string>
     <string name="brand_wordmark">QUANTUMFIND</string>
     <string name="brand_campus_subtitle">SWVSM Campus</string>
-    <string name="verified_member_badge">Atharv • SWVSM Verified</string>
+    <string name="verified_member_badge">SWVSM Open Beta</string>
 
     <string name="nav_feed">Feed</string>
     <string name="nav_report">Report Lost</string>
     <string name="nav_alerts">Alerts</string>
+    <string name="nav_profile">Profile</string>
 
     <string name="search_placeholder">Search item, color, trait, zone…</string>
     <string name="filter_all">All</string>
@@ -41,6 +42,8 @@
     <string name="option_known_area">I know the approximate area</string>
     <string name="option_unknown_area">I don\'t know where I lost it</string>
     <string name="label_campus_zone">Campus Zone</string>
+    <string name="label_exact_sub_location">Exact Spot / Room / Landmark</string>
+    <string name="hint_exact_sub_location">e.g., 2nd Floor CAD Lab, Bench 4, or outside HOD cabin</string>
     <string name="label_alert_radius">Estimated Alert Radius</string>
     <string name="button_dispatch_alert">Dispatch Alert</string>
     <string name="toast_alert_dispatched">Alert dispatched to verified users in range.</string>
@@ -84,7 +87,12 @@
     <string name="ai_intake_placeholder">e.g., Lost my black wallet near the canteen with a torn corner…</string>
     <string name="ai_intake_button">Auto-Fill Form</string>
     <string name="ai_intake_loading">Analyzing your report…</string>
+    <string name="ai_voice_speak_to_fill">Speak to Fill</string>
+    <string name="ai_voice_listening">Listening… tap to stop</string>
+    <string name="ai_voice_permission_denied">Microphone permission is required for voice input. You can still type above.</string>
+    <string name="ai_voice_unavailable">Voice recognition is unavailable on this device. Please type your description.</string>
     <string name="ai_source_gemini">GEMINI AI</string>
-    <string name="ai_source_local">SMART PARSER</string>
+    <string name="ai_source_local">OFFLINE QUICK-FILL</string>
+    <string name="ai_fallback_note">Used offline quick-fill — live Gemini AI was unavailable.</string>
     <string name="ai_filled_badge">AUTO-FILLED</string>
 </resources>
